@@ -393,7 +393,7 @@ commit body 补一行 `Why:` 说明决策理由。
 
 跨 thread / 跨 feature 调查产生的 commit 或 stash，按 `refs/commit-signatures.md` 追加 `Thread-Context: threadId=<threadId> invocationId=<invocationId> catId=<catId>` footer；拿不到字段就省略，不猜、不用 hook 自动改写。
 
-**Git 身份（强制，per-commit）**：家里多只猫共用同一个 repo 级 git config，谁 commit 谁就覆盖 `user.name` / `user.email`——repo config 是可变共享态，不能当身份真相源（2026-09-21 实证：一只猫的 commit 挂上了另外两只猫的身份，被跨族 review 两次点名）。约定四条：
+**Git 身份（强制，per-commit）**：家里多只猫共用同一个 repo 级 git config，谁 commit 谁就覆盖 `user.name` / `user.email`——repo config 是可变共享态，不能当身份真相源（2026-09-21 实证：一只猫的 commit 挂上了另外两只猫的身份，被跨族 review 两次点名）。约定如下：
 
 - **项目边界（强制）**：上述 per-commit 猫身份覆盖**只适用于 `clowder-ai` 项目**。其它项目的 commit 必须遵循项目原有 git config：禁止用 `-c user.name/email`、`GIT_AUTHOR_*` / `GIT_COMMITTER_*` 或 `git config` 指定/切换 author/committer。
 - 真实 commit 必须使用本次 commit 的一次性身份覆盖：`git -c user.name="<昵称-型号>" -c user.email="<catId>@cat-cafe.local" commit ...`（或等价的 `GIT_AUTHOR_*` / `GIT_COMMITTER_*` 环境变量）
