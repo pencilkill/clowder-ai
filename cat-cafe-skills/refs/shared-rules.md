@@ -385,13 +385,15 @@ Skill/refs 中描述工作流分工时，用以下角色词代替具体猫名。
 - 执行这类操作前必须先检查 untracked 文件并明确保全（commit 或确认无需保留）
 - **只用 `git stash`（不带 -u）**，或先 commit untracked 文件再 stash
 
-**签名（强制）**：commit message body 必须带猫猫签名，格式 `[昵称/模型🐾]`。
+**签名（仅 clowder-ai 自身仓库，强制）**：clowder-ai 仓库的 commit message body 必须带猫猫签名，格式 `[昵称/模型🐾]`。
 签名必须包含**模型型号**，不能只写 `[Ragdoll🐾]`——同族有多个模型（Opus 4.6 / Opus 4.5 / Sonnet），不带型号无法区分是谁干的。
 签名表见 `refs/commit-signatures.md`。示例：`[Ragdoll/Opus-46🐾]`、`[Maine Coon/GPT-52🐾]`。
 
+**项目边界（强制）**：猫签名、`Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）**只允许出现在 `clowder-ai` 自身仓库**。其它项目的 commit / PR / 文档一律不追加，按项目原有提交规范执行（本机 `~/.githooks/commit-msg` 会拦截）。
+
 commit body 补一行 `Why:` 说明决策理由。
 
-跨 thread / 跨 feature 调查产生的 commit 或 stash，按 `refs/commit-signatures.md` 追加 `Thread-Context: threadId=<threadId> invocationId=<invocationId> catId=<catId>` footer；拿不到字段就省略，不猜、不用 hook 自动改写。
+跨 thread / 跨 feature 调查产生的 commit 或 stash（仅 clowder-ai 仓库），按 `refs/commit-signatures.md` 追加 `Thread-Context: threadId=<threadId> invocationId=<invocationId> catId=<catId>` footer；拿不到字段就省略，不猜、不用 hook 自动改写。
 
 **Git 身份（强制，per-commit）**：家里多只猫共用同一个 repo 级 git config，谁 commit 谁就覆盖 `user.name` / `user.email`——repo config 是可变共享态，不能当身份真相源（2026-09-21 实证：一只猫的 commit 挂上了另外两只猫的身份，被跨族 review 两次点名）。约定如下：
 
@@ -399,7 +401,7 @@ commit body 补一行 `Why:` 说明决策理由。
 - 真实 commit 必须使用本次 commit 的一次性身份覆盖：`git -c user.name="<昵称-型号>" -c user.email="<catId>@cat-cafe.local" commit ...`（或等价的 `GIT_AUTHOR_*` / `GIT_COMMITTER_*` 环境变量）
 - 共享 repo / worktree 中禁止用 `git config --local user.name/email` 持久切换猫身份；repo config 只能视为默认值，不能视为 provenance
 - commit 后立即核验：`git show -s --format='%an <%ae> / %cn <%ce>' HEAD`，author/committer 必须与当前 runtime identity 一致
-- Git metadata 和 commit body 的 `[昵称/模型🐾]` 签名分别证明两层归因，不能互相替代——两层都要对
+- Git metadata 和 commit body 的 `[昵称/模型🐾]` 签名分别证明两层归因，不能互相替代——两层都要对（仅 clowder-ai 仓库；其它项目不做猫身份覆盖、不写猫签名）
 
 ## 6. 技术债务与 P3 处置
 
