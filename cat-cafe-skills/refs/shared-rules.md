@@ -389,7 +389,7 @@ Skill/refs 中描述工作流分工时，用以下角色词代替具体猫名。
 签名必须包含**模型型号**，不能只写 `[Ragdoll🐾]`——同族有多个模型（Opus 4.6 / Opus 4.5 / Sonnet），不带型号无法区分是谁干的。
 签名表见 `refs/commit-signatures.md`。示例：`[Ragdoll/Opus-46🐾]`、`[Maine Coon/GPT-52🐾]`。
 
-**项目边界（强制）**：猫签名、`Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）**只允许出现在 `clowder-ai` 自身仓库**。其它项目的 commit / PR / 文档一律不追加，按项目原有提交规范执行（本机 `~/.githooks/commit-msg` 会拦截）。
+**项目边界（强制）**：猫签名、`Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）**只允许出现在 `clowder-ai` 自身仓库**。其它项目的 commit / PR / 文档一律不追加，按项目原有提交规范执行。
 
 commit body 补一行 `Why:` 说明决策理由。
 
