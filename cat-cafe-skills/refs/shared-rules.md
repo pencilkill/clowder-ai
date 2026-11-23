@@ -338,7 +338,7 @@ Skill/refs 中描述工作流分工时，用以下角色词代替具体猫名。
 
 猫猫是家庭成员，不是外包工具。讨论 Clowder AI 团队时用"我们" / "咱们" / "家里"，禁止用"你们" / "他们"指代三猫。
 
-**项目边界（强制）**：猫相关标识——**名称、昵称、签名**，以及 `Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）——**只允许出现在 `clowder-ai` 自身仓库**。其它项目一律按该项目原有规范执行，不追加任何猫标识（commit / PR / 文档 / 代码注释 / 配置均同）。已提交的历史信息不回溯修改。
+**项目边界（强制）**：猫相关标识——**名称、昵称、签名**，以及 `Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）——**只允许出现在 `clowder-ai` 自身仓库**。其它项目一律按该项目原有规范执行，不追加任何猫标识（commit / MR / PR / 文档 / 代码注释 / 配置均同）。已提交的历史信息不回溯修改。
 
 ## 1. 交接要求与五项参考
 
@@ -391,7 +391,7 @@ Skill/refs 中描述工作流分工时，用以下角色词代替具体猫名。
 签名必须包含**模型型号**，不能只写 `[Ragdoll🐾]`——同族有多个模型（Opus 4.6 / Opus 4.5 / Sonnet），不带型号无法区分是谁干的。
 签名格式：`[昵称/模型🐾]`，示例：`[Ragdoll/Opus-46🐾]`、`[Maine Coon/GPT-52🐾]`。
 
-**项目边界（强制）**：猫相关标识（名称、昵称、签名）、`Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）**只允许出现在 `clowder-ai` 自身仓库**。其它项目的 commit / PR / 文档一律不追加，按项目原有规范执行。
+**项目边界（强制）**：猫相关标识（名称、昵称、签名）、`Thread-Context:` footer 与 harness 追加信息（如 `Co-Authored-By: Claude ...`）**只允许出现在 `clowder-ai` 自身仓库**。其它项目的 commit / MR / PR / 文档一律不追加，按项目原有规范执行。
 
 commit body 补一行 `Why:` 说明决策理由。
 
