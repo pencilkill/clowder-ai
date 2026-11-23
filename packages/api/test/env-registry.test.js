@@ -275,9 +275,10 @@ describe('#770: curated System Settings projection', () => {
     }
   });
 
-  it('defines exactly 24 registered, labelled, grouped, explicitly classified System variables', () => {
+  it('defines exactly 25 registered, labelled, grouped, explicitly classified System variables', () => {
     // 24 since F117 KD-23 removed DRAFT_TTL_SECONDS: a draft lives until its R ends, so nothing expires it.
-    assert.equal(SYSTEM_VARS.size, 24);
+    // +1: CAT_CAFE_GIT_IDENTITY_REPOS (repo-scoped cat git identity allowlist).
+    assert.equal(SYSTEM_VARS.size, 25);
     assert.equal(SYSTEM_VARS.has('DRAFT_TTL_SECONDS'), false);
     for (const name of SYSTEM_VARS) {
       const definition = ENV_VARS.find((candidate) => candidate.name === name);
@@ -325,6 +326,17 @@ describe('#770: curated System Settings projection', () => {
 
   it('publishes the five display groups', () => {
     assert.deepEqual(Object.keys(SETTINGS_GROUPS), ['network', 'storage', 'lifecycle', 'runtime', 'security']);
+  });
+
+  it('surfaces the cat git identity allowlist on the curated System surface', () => {
+    const definition = ENV_VARS.find((candidate) => candidate.name === 'CAT_CAFE_GIT_IDENTITY_REPOS');
+    assert.ok(definition, 'CAT_CAFE_GIT_IDENTITY_REPOS must stay registered');
+    assert.ok(SYSTEM_VARS.has(definition.name), 'git identity allowlist must be visible in System Settings');
+    assert.equal(definition.runtimeEditable, true, 'allowlist is read per invocation — edits apply without restart');
+    assert.equal(definition.settingsGroup, 'runtime');
+    assert.ok(definition.label);
+    const summary = buildSystemEnvSummary();
+    assert.ok(summary.some((variable) => variable.name === 'CAT_CAFE_GIT_IDENTITY_REPOS'));
   });
 
   it('parses the shared boolean convention', () => {

@@ -190,6 +190,18 @@ export const ENV_VARS: EnvDefinition[] = [
     runtimeEditable: false,
     restartRequired: true,
   },
+  {
+    name: 'CAT_CAFE_GIT_IDENTITY_REPOS',
+    label: '猫 Git 身份注入仓库',
+    defaultValue: 'clowder-ai',
+    description:
+      '英文逗号分隔的仓库名白名单：命中名单的仓库才给 CLI 注入猫 git 身份（GIT_AUTHOR_NAME / GIT_COMMITTER_NAME），worktree 按主仓库名匹配；其它项目保持自身身份。保存后下一次调用生效',
+    category: 'cli',
+    settingsGroup: 'runtime',
+    sensitive: false,
+    runtimeEditable: true,
+    exampleRecommended: true,
+  },
 ];
 
 /** Mask credentials in a URL while preserving host/port/db for debugging. */
@@ -258,6 +270,7 @@ export const SYSTEM_VARS: ReadonlySet<string> = new Set([
   'THREAD_TTL_SECONDS',
   'TRANSCRIPT_DATA_DIR',
   'UPLOAD_DIR',
+  'CAT_CAFE_GIT_IDENTITY_REPOS',
 ]);
 
 export function buildSystemEnvSummary(): Array<EnvDefinition & { currentValue: string | null }> {
