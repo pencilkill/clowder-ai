@@ -5,6 +5,7 @@
 
 import './helpers/setup-cat-registry.js';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -551,6 +552,46 @@ describe('invokeSingleCat audit events (P1 fix)', () => {
       'owner manifests must bind the parent control-plane identity, never the child turn id',
     );
     assert.notEqual(callbackEnv.CAT_CAFE_INVOCATION_ID, callbackEnv.CAT_CAFE_EXECUTION_ID);
+  });
+
+  it('does not inject per-cat git identity when the thread workspace is an external repository', async () => {
+    const externalRepo = await mkdtemp(join(tmpdir(), 'external-project-'));
+    execFileSync('git', ['init', externalRepo], { stdio: 'ignore' });
+    try {
+      const optionsSeen = [];
+      const service = {
+        l0CompilerFn: dummyL0CompilerFn,
+        async *invoke(_prompt, options) {
+          optionsSeen.push(options ?? {});
+          yield { type: 'done', catId: 'codex', timestamp: Date.now() };
+        },
+      };
+      const deps = makeDeps();
+      deps.threadStore = { get: async () => ({ projectPath: externalRepo }) };
+
+      await collect(
+        invokeSingleCat(deps, {
+          catId: 'codex',
+          service,
+          prompt: 'test',
+          userId: 'user-git-scope',
+          threadId: 'thread-git-scope',
+          isLastCat: true,
+        }),
+      );
+
+      const callbackEnv = optionsSeen[0]?.callbackEnv ?? {};
+      assert.equal(
+        'GIT_AUTHOR_NAME' in callbackEnv,
+        false,
+        'external project repos must keep their own git identity (project boundary)',
+      );
+      assert.equal('GIT_COMMITTER_NAME' in callbackEnv, false);
+      // The rest of the callback env is still present — only the identity override is gated.
+      assert.equal(callbackEnv.CAT_CAFE_CAT_ID, 'codex');
+    } finally {
+      await rm(externalRepo, { recursive: true, force: true });
+    }
   });
 
   it('F262 reads and passes the thread member effort override on every invocation', async () => {

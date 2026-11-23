@@ -57,6 +57,7 @@ import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import { bindInvocationPluginMcpView } from '../../../../../config/capabilities/invocation-plugin-mcp-view.js';
 import { pluginMcpExposureProject } from '../../../../../config/capabilities/plugin-mcp-exposure.js';
 import { buildCatGitIdentityEnv } from '../../../../../config/cat-git-identity.js';
+import { shouldInjectCatGitIdentity } from '../../../../../config/cat-git-identity-scope.js';
 import { getCatModel } from '../../../../../config/cat-models.js';
 import { parseOpenCodeModel, resolveEffectiveOpenCodeModel } from '../../../../../config/opencode-model.js';
 import { shouldTakeAction } from '../../../../../config/session-strategy.js';
@@ -1679,17 +1680,23 @@ async function* invokePreparedSingleCat(deps: InvocationDeps, params: Invocation
     // catalog copy. Email is intentionally NOT set — it inherits git config (the operator's
     // GitHub noreply account) so contribution-graph attribution stays on one account
     // while the name distinguishes the cat. (operator directive 2026-05-28)
-    ...buildCatGitIdentityEnv(
-      catId as string,
-      catRegistry.tryGet(catId as string)?.config?.breedId,
-      ((): string | undefined => {
-        try {
-          return getCatModel(catId as string);
-        } catch {
-          return undefined;
-        }
-      })(),
-    ),
+    //
+    // Project boundary: only repositories named in CAT_CAFE_GIT_IDENTITY_REPOS
+    // (comma-separated, default `clowder-ai`) receive the cat identity. External projects
+    // keep their own git config; linked worktrees resolve to their main repository name.
+    ...(shouldInjectCatGitIdentity({ workingDirectory: frozenExecutionBinding.workspace.workingDirectory })
+      ? buildCatGitIdentityEnv(
+          catId as string,
+          catRegistry.tryGet(catId as string)?.config?.breedId,
+          ((): string | undefined => {
+            try {
+              return getCatModel(catId as string);
+            } catch {
+              return undefined;
+            }
+          })(),
+        )
+      : {}),
   };
 
   // #1092 / #1099 review P1: persistent provider carriers (ACP and pooled Codex)
