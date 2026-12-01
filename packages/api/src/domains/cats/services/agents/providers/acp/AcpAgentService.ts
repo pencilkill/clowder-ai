@@ -60,6 +60,7 @@ import {
   callbackEnvDiagnostic,
   materializeIcodeSessionMcpServers,
   materializeSessionMcpServers,
+  supportsHttpMcpTransport,
 } from './acp-session-env.js';
 import { AcpSessionBindingError } from './active-session-cache.js';
 import { createAgyAcpPermissionHandler } from './agy/agy-acp-permission.js';
@@ -598,6 +599,10 @@ export class AcpAgentService implements AgentService {
       // is decided before session/new (MCP subprocess env freezes at session creation),
       // and resume rewrites the same file with fresh creds. A superseded process keeps
       // its own file, which stops updating — its late callbacks fail registry.isLatest().
+      // ACP clients that explicitly advertise no HTTP MCP transport (the Pi
+      // bridge declares http:false) cannot accept the shared member gateway.
+      // Keep managed cat-cafe servers on stdio for them.
+      const supportsHttpMcp = supportsHttpMcpTransport(client.agentCapabilities?.mcpCapabilities);
       const buildSessionConfig = (preparedCreds: PreparedCredentialEnv | null) => {
         const invocationBound = isInvocationBoundMcpLaunch(options?.callbackEnv);
         if (agy && options?.callbackEnv?.CAT_CAFE_INVOCATION_ID && !preparedCreds && !invocationBound)
@@ -630,7 +635,12 @@ export class AcpAgentService implements AgentService {
           };
         }
         return {
-          mcpServers: materializeSessionMcpServers(invokeServers, sessionCallbackEnv, Boolean(agy)),
+          mcpServers: materializeSessionMcpServers(
+            invokeServers,
+            sessionCallbackEnv,
+            Boolean(agy),
+            supportsHttpMcp,
+          ),
           envDiag: callbackEnvDiagnostic(sessionCallbackEnv),
         };
       };
