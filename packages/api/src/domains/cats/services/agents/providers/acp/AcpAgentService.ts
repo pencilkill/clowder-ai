@@ -69,6 +69,7 @@ import { type AcpRequestInputBridge, createAcpRequestInputBridge } from './icode
 import { captureNativeDefaults, defaultsForNativeResume } from './native-session-defaults.js';
 import { applySessionConfiguration } from './session-configuration.js';
 import type {
+  AcpContentBlock,
   AcpInitializeResult,
   AcpMcpServer,
   AcpNewSessionResult,
@@ -546,13 +547,39 @@ export class AcpAgentService implements AgentService {
       if (agy && options?.sessionId && lease.canResumeRequestedSession === false)
         throw new Error('AGY ACP session is sealed; start a new session explicitly');
       // Read once before any session/prompt. All retries reuse the same complete image bytes.
-      const imageBlocks = await readAcpImageBlocks(
-        options?.contentBlocks,
-        client.promptCapabilities,
-        options?.signal,
-        options?.uploadDir,
-        options?.resolveTrustedImagePath,
-      );
+      // P3a: an image that cannot be delivered must NOT kill the turn. Drop the images,
+      // keep the text, and record the fact so the sender sees "图片没送到" instead of
+      // losing the whole reply. Abort still wins — a cancelled turn is not a degradation.
+      const requestedImageCount = (options?.contentBlocks ?? []).filter((block) => block.type === 'image').length;
+      let imageBlocks: readonly AcpContentBlock[];
+      try {
+        imageBlocks = await readAcpImageBlocks(
+          options?.contentBlocks,
+          client.promptCapabilities,
+          options?.signal,
+          options?.uploadDir,
+          options?.resolveTrustedImagePath,
+        );
+      } catch (imageErr) {
+        if (!(imageErr instanceof AcpImageInputError) || options?.signal?.aborted) throw imageErr;
+        // Only "this carrier cannot read images at all" degrades: that is the case where the
+        // picture is beside the point and the text is still worth delivering. A broken or
+        // oversized attachment (`invalid` / `unavailable` / `too_large`) is a fixable input
+        // error about the attachment itself — the explicit error row names it, so it stays.
+        // A pure-image message likewise keeps the explicit outcome: there is no text to keep,
+        // and prompting the model with an empty body would be a silent no-op.
+        if (imageErr.code !== 'image_input_unsupported' || prompt.trim().length === 0) throw imageErr;
+        imageBlocks = [];
+        // The fact rides on every terminal message of this turn; the invocation layer
+        // persists it onto the sender's own message so it survives cold recovery.
+        metadata.attachmentDelivery = [
+          { reason: 'carrier_capability', droppedCount: requestedImageCount, keptText: true },
+        ];
+        log.warn(
+          { ...ctx, code: imageErr.code, droppedCount: requestedImageCount },
+          'ACP image input degraded — dropping images, keeping text',
+        );
+      }
       // #712 P1-1: resolve MCP servers at invoke time from capabilities.json
       // so capability toggles take effect immediately without registry rebuild.
       // P1-2: check project-local capabilities.json first, fall back to runtime root.
@@ -635,12 +662,7 @@ export class AcpAgentService implements AgentService {
           };
         }
         return {
-          mcpServers: materializeSessionMcpServers(
-            invokeServers,
-            sessionCallbackEnv,
-            Boolean(agy),
-            supportsHttpMcp,
-          ),
+          mcpServers: materializeSessionMcpServers(invokeServers, sessionCallbackEnv, Boolean(agy), supportsHttpMcp),
           envDiag: callbackEnvDiagnostic(sessionCallbackEnv),
         };
       };

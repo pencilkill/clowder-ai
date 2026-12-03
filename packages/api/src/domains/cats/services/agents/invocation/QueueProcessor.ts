@@ -5926,6 +5926,42 @@ export class QueueProcessor {
             collectedUsage.set(msg.catId, mergeTokenUsage(collectedUsage.get(msg.catId), metadata.usage));
           }
         }
+        // F2/P3a: the provider dropped images but kept the text. Persist that fact onto the
+        // sender's own message so it survives cold recovery and can be shown where the user
+        // looks. Failure here must never cost the reply that already succeeded.
+        if (msg.type === 'done' && msg.catId && messageId) {
+          const deliveryFacts = (
+            msg as {
+              metadata?: {
+                attachmentDelivery?: readonly {
+                  reason: import('@cat-cafe/shared').AttachmentDeliveryReason;
+                  droppedCount: number;
+                  keptText: boolean;
+                }[];
+              };
+            }
+          ).metadata?.attachmentDelivery;
+          if (deliveryFacts?.length) {
+            try {
+              const source = await messageStore.getById(messageId);
+              const existing = source?.extra?.attachmentDelivery ?? [];
+              const merged = new Map(existing.map((fact) => [fact.catId, fact]));
+              for (const fact of deliveryFacts) {
+                merged.set(msg.catId, { ...fact, catId: msg.catId });
+              }
+              await messageStore.updateExtra(messageId, {
+                attachmentDelivery: [...merged.values()].sort((a, b) =>
+                  a.catId < b.catId ? -1 : a.catId > b.catId ? 1 : 0,
+                ),
+              });
+            } catch (err) {
+              log.warn(
+                { err, threadId, messageId, catId: msg.catId },
+                '[F2/P3a] failed to record attachmentDelivery on the source message',
+              );
+            }
+          }
+        }
         if (msg.type === 'done' && typeof errorCode === 'string' && errorCode !== 'INVOCATION_CANCELLED') {
           governanceErrorCode = errorCode;
         }

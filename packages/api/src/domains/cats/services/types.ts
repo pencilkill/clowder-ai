@@ -164,6 +164,16 @@ export interface MessageMetadata {
     readonly code: 'required_tools_unavailable';
     readonly missingTools: readonly string[];
   };
+  /**
+   * F2/P3a: images the provider had to drop for this turn. Absent = every requested image
+   * was delivered. The invocation layer folds this onto the sender's own message so the
+   * sender learns what the member did not see, instead of the whole turn dying.
+   */
+  attachmentDelivery?: readonly {
+    readonly reason: import('@cat-cafe/shared').AttachmentDeliveryReason;
+    readonly droppedCount: number;
+    readonly keptText: boolean;
+  }[];
   /** F061 Phase 3: structured upstream error classification for recovery decisions */
   upstreamError?: {
     kind: 'capacity' | 'network' | 'stream_interrupted' | 'invalid_tool_call' | 'unknown';

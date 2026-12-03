@@ -1,4 +1,5 @@
 import type {
+  AttachmentDeliveryFact,
   CatRoutingError,
   CliDiagnostics,
   ContextAttachment,
@@ -226,6 +227,8 @@ export interface ChatMessage {
     rich?: { v: 1; blocks: RichBlock[] };
     /** #1354 structured routing feedback retained with the exact input message. */
     routingWarnings?: readonly CatRoutingError[];
+    /** F2/P3a: images this message could not deliver to some member(s). */
+    attachmentDelivery?: readonly AttachmentDeliveryFact[];
     /** F317: Host-saved identity for this Live turn; never infer old identity from today's config. */
     liveCompanion?: {
       modality: 'voice' | 'result';
