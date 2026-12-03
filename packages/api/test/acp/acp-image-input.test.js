@@ -106,13 +106,23 @@ for (const transport of ['stdio', 'httpstream']) {
     });
 
   for (const image of [false, null])
-    test(`#1598 ${transport}: unannounced image capability ${image} blocks before prompt`, async () => {
+    test(`#1598 ${transport}: unannounced image capability ${image} keeps the text and records the dropped image`, async () => {
       const fixture = await imageFixture(transport, directory, { image });
       try {
         const messages = await collect(service(fixture.client).invoke('Describe.', { contentBlocks: images }));
-        assert.equal(messages.find((m) => m.type === 'error')?.errorCode, 'image_input_unsupported');
-        assert.equal(fixture.captured.filter((m) => m.method === 'session/prompt').length, 0);
-        assert.equal(fixture.captured.filter((m) => m.method === 'session/new').length, 0);
+        // F2/P3a: the picture is beside the point — losing the user's words because of it is worse
+        // than delivering the words alone and telling them what the member did not see.
+        assert.equal(messages.filter((m) => m.type === 'error').length, 0);
+        const prompts = fixture.captured.filter((m) => m.method === 'session/prompt');
+        assert.equal(prompts.length, 1);
+        assert.deepEqual(
+          prompts[0].params.prompt.filter((block) => block.type === 'image'),
+          [],
+        );
+        assert.ok(prompts[0].params.prompt.some((block) => block.type === 'text' && block.text.includes('Describe.')));
+        assert.deepEqual(messages.find((m) => m.type === 'done')?.metadata?.attachmentDelivery, [
+          { reason: 'carrier_capability', droppedCount: 1, keptText: true },
+        ]);
       } finally {
         await fixture.close();
       }

@@ -35,6 +35,7 @@ import type {
   AcpNotification,
   AcpPermissionRequest,
   AcpPromptCapabilities,
+  AcpPromptAttachmentDelivery,
   AcpPromptResult,
   AcpResponse,
   AcpSessionUpdate,
@@ -49,6 +50,23 @@ const KILL_GRACE_MS = 3_000;
 export const ACP_PROMPT_TIMEOUT_MARGIN_MS = 60_000;
 const MIN_ACP_PROMPT_REQUEST_CEILING_MS = 3_600_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/**
+ * F2/P3b: a carrier may report a partial prompt delivery in the prompt result `_meta`.
+ * Validate before trusting it — an unknown carrier must not be able to inject arbitrary
+ * facts into a persisted message, and a half-formed fact is dropped whole.
+ */
+export function readPromptAttachmentDelivery(
+  result: AcpPromptResult | undefined,
+): AcpPromptAttachmentDelivery | undefined {
+  const value = result?._meta?.attachmentDelivery;
+  if (!value || typeof value !== 'object') return undefined;
+  const { reason, droppedCount, keptText } = value as AcpPromptAttachmentDelivery;
+  if (reason !== 'carrier_capability' && reason !== 'model_capability') return undefined;
+  if (!Number.isInteger(droppedCount) || droppedCount <= 0) return undefined;
+  if (typeof keptText !== 'boolean') return undefined;
+  return { reason, droppedCount, keptText };
+}
 
 /**
  * Keep the protocol request inactivity window strictly above the activity
@@ -687,6 +705,7 @@ export class AcpClient {
     let waitResolve: (() => void) | null = null;
     let done = false;
     let stopReason: AcpStopReason = 'end_turn';
+    let promptDelivery: AcpPromptAttachmentDelivery | undefined;
     let promptError: Error | null = null;
 
     // F149: Stream idle watchdog state
@@ -901,6 +920,7 @@ export class AcpClient {
       .then((resp) => {
         const result = resp.result as unknown as AcpPromptResult;
         stopReason = result.stopReason;
+        promptDelivery = readPromptAttachmentDelivery(result);
       })
       .catch((err: Error) => {
         // Local termination (idle watchdog, activity budget, or explicit cancel)
@@ -943,6 +963,11 @@ export class AcpClient {
         if (this.failedProviderSessions.has(sessionId))
           throw new AcpProtocolError(-32000, 'AGY ACP provider execution failed (session-scoped stderr diagnostic)');
       }
+      // F2/P3b: the carrier dropped part of the prompt (e.g. a text-only model, or a bridge that
+      // cannot read images). Surface it as a transport fact on the same stream the turn already
+      // owns, so the invocation layer records it instead of hoping the model mentions it.
+      if (promptDelivery)
+        yield { sessionId, update: { sessionUpdate: 'attachment_delivery', ...promptDelivery } };
       return stopReason;
     } finally {
       if (idleTimer) clearTimeout(idleTimer);

@@ -62,6 +62,10 @@ process.stdin.on('data', (chunk) => {
         response(command, { levels: ['low', 'medium', 'high'] });
         break;
       case 'set_model':
+        // Deliberately unfaithful to real Pi: `rpc-mode.js` returns the full composed catalog
+        // model (with `input`), this fixture returns only {provider, id}. That is what makes the
+        // "model has no declared input" branch reachable — treat this as a contract fixture,
+        // not as integration truth about real Pi shapes.
         model = { provider: command.provider, id: command.modelId };
         response(command, model);
         break;

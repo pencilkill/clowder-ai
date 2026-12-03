@@ -169,12 +169,17 @@ export class PiAcpSession {
     // text-only or undeclared. Do not fail the whole turn: keep the text and
     // tell the model (and through it the user) that the attachments were omitted.
     const sendImages = acceptsImageInput(state.model) ? images : [];
+    const droppedImageCount = images.length - sendImages.length;
     const message = [
       ...texts,
-      ...(sendImages.length < images.length
-        ? [imageOmissionNotice(images.length - sendImages.length, state.model)]
-        : []),
+      ...(droppedImageCount ? [imageOmissionNotice(droppedImageCount, state.model)] : []),
     ].join('\n');
+    // The omission must not live only inside the prompt: a fact the user needs to see cannot
+    // depend on the model choosing to repeat it. It rides back on the prompt result `_meta`,
+    // where the Host records it as a delivery fact for this member.
+    const delivery = droppedImageCount
+      ? { reason: 'model_capability' as const, droppedCount: droppedImageCount, keptText: texts.length > 0 }
+      : undefined;
     let cancelled = false,
       finished = false,
       definitivelyIdle = false;
@@ -210,12 +215,12 @@ export class PiAcpSession {
         this.rpc.request('prompt', { message, ...(sendImages.length ? { images: sendImages } : {}) }),
         done.then((stopReason) => ({ stopReason })),
       ]);
-      if ('stopReason' in accepted) return await this.completedTurn(String(accepted.stopReason), events);
+      if ('stopReason' in accepted) return await this.completedTurn(String(accepted.stopReason), events, delivery);
       if (accepted.disposition === 'handled' && !finished) {
         definitivelyIdle = true;
         throw new Error('Pi handled this command without starting a model task; send a plain task prompt');
       }
-      return await this.completedTurn(await done, events);
+      return await this.completedTurn(await done, events, delivery);
     } catch (error) {
       if (!finished && !definitivelyIdle && !(error instanceof PiRpcRequestRejectedError)) {
         this.unavailable = true;
@@ -278,8 +283,11 @@ export class PiAcpSession {
     return state;
   }
 
-  private async completedTurn(stopReason: string, events: PiAcpEvents): Promise<PiRecord> {
+  private async completedTurn(stopReason: string, events: PiAcpEvents, delivery?: PiRecord): Promise<PiRecord> {
     if (stopReason !== 'cancelled') await this.verifyIdentity();
-    return { stopReason, _meta: { pi: events.summary() } };
+    return {
+      stopReason,
+      _meta: { pi: events.summary(), ...(delivery ? { attachmentDelivery: delivery } : {}) },
+    };
   }
 }

@@ -57,6 +57,7 @@ import { GovernanceBlockedCard } from './GovernanceBlockedCard';
 import { ExternalLinkIcon } from './HubConfigIcons';
 import { describeMessageInvocationTrajectory, InvocationTrajectoryAnchor } from './InvocationTrajectoryAnchor';
 import { MessageActionSlot, MessageAuthorDetails } from './MessageActionSlot';
+import { AttachmentDeliveryNotice } from './AttachmentDeliveryNotice';
 import { MessageBubble } from './MessageBubble';
 import { MessageBundleCard } from './MessageBundleCard';
 import { MessageDispatchAvatars } from './MessageDispatchAvatars';
@@ -719,6 +720,10 @@ function ChatMessageContent({
             {humanTime}
             {!humanTime ? dispatchLine : null}
             <RoutingWarningNotice warnings={message.extra?.routingWarnings} />
+            <AttachmentDeliveryNotice
+              facts={message.extra?.attachmentDelivery}
+              getCatById={getCatById}
+            />
             {shellPresentation === 'v2' ? cloudBindingCard : null}
           </>
         }

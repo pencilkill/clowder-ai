@@ -206,6 +206,13 @@ test('Pi keeps the text prompt when the selected model explicitly rejects image 
       assert.equal(seen.images, undefined);
       assert.match(seen.message, /^describe the picture\n/);
       assert.match(seen.message, /1 image attachment\(s\) were not sent: Native fixture does not accept image input/);
+      // F2/P3a: the fact must ride back on the prompt result, not only inside the prompt text —
+      // otherwise the user only learns it if the model chooses to repeat it.
+      assert.deepEqual(prompted.result._meta?.attachmentDelivery, {
+        reason: 'model_capability',
+        droppedCount: 1,
+        keptText: true,
+      });
     },
     { textOnlyModel: true },
   ));
@@ -232,7 +239,36 @@ test('Pi drops images when the selected model has no declared input instead of r
     assert.equal(seen.images, undefined);
     assert.match(seen.message, /^describe the picture\n/);
     assert.match(seen.message, /the selected model does not accept image input/);
+    assert.deepEqual(prompted.result._meta?.attachmentDelivery, {
+      reason: 'model_capability',
+      droppedCount: 1,
+      keptText: true,
+    });
   }));
+
+test('Pi reports an image-only prompt to a text-only model as an undelivered image, not as text', () =>
+  fixture(
+    async ({ root, request }) => {
+      const sessionId = (await request('s', 'session/new', { cwd: root, mcpServers: [] })).result.sessionId;
+      const prompted = await request('p', 'session/prompt', {
+        sessionId,
+        prompt: [{ type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' }],
+      });
+      assert.equal(prompted.error, undefined);
+      assert.equal(prompted.result.stopReason, 'end_turn');
+      const seen = JSON.parse(readFileSync(join(root, 'prompt-seen.json'), 'utf8'));
+      assert.equal(seen.images, undefined);
+      // The omission notice is the only content left: no user text was smuggled in, and the
+      // delivery fact says so (keptText:false) instead of promising a text that never existed.
+      assert.match(seen.message, /image attachment\(s\) were not sent/);
+      assert.deepEqual(prompted.result._meta?.attachmentDelivery, {
+        reason: 'model_capability',
+        droppedCount: 1,
+        keptText: false,
+      });
+    },
+    { textOnlyModel: true },
+  ));
 
 test('Pi rejects unsupported policy, mode, audio and unadvertised model values before work', () =>
   fixture(async ({ root, request }) => {

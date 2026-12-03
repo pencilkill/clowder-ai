@@ -164,6 +164,19 @@ export interface AcpPromptParams {
 
 export interface AcpPromptResult {
   stopReason: AcpStopReason;
+  /**
+   * F2/P3b: extension envelope. A carrier that dropped part of the prompt reports it here
+   * instead of only telling the model inside the prompt text — a fact the user can see must
+   * not depend on the model choosing to repeat it.
+   */
+  _meta?: { attachmentDelivery?: AcpPromptAttachmentDelivery; [key: string]: unknown };
+}
+
+/** What a carrier dropped before/while prompting. Same shape the Host persists. */
+export interface AcpPromptAttachmentDelivery {
+  reason: 'carrier_capability' | 'model_capability';
+  droppedCount: number;
+  keptText: boolean;
 }
 
 export type AcpStopReason = 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled';
@@ -191,7 +204,8 @@ export type AcpSessionUpdateType =
   | 'usage_update'
   | 'provider_capacity_signal' // F149: injected by AcpClient.promptStream from stderr
   | 'stream_idle_warning' // F149: injected by AcpClient.promptStream idle watchdog
-  | 'stream_tool_wait_warning'; // tool_call pending — idle is expected, not a stall
+  | 'stream_tool_wait_warning' // tool_call pending — idle is expected, not a stall
+  | 'attachment_delivery'; // F2/P3b: injected by AcpClient.promptStream from the prompt result `_meta`
 
 /** Tool result entries include nested content, diffs, terminals, or future extension blocks. */
 export interface AcpToolCallContent {

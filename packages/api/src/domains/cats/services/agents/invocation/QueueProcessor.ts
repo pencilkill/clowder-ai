@@ -1,5 +1,6 @@
 import { isTaskHandoffSource } from '../../../../ball-custody/OrdinaryTaskHandoffContract.js';
 import { isRetiredTaskAction } from '../../../../ball-custody/retired-task-action.js';
+import { mergeAttachmentDeliveryFacts } from './attachment-delivery-facts.js';
 import type { ITaskStore } from '../../stores/ports/TaskStore.js';
 /**
  * QueueProcessor
@@ -5924,6 +5925,35 @@ export class QueueProcessor {
           const metadata = (msg as { metadata?: { usage?: TokenUsage } }).metadata;
           if (metadata?.usage) {
             collectedUsage.set(msg.catId, mergeTokenUsage(collectedUsage.get(msg.catId), metadata.usage));
+          }
+        }
+        // F2/P3a: the provider dropped images but kept the text. Persist that fact onto the
+        // sender's own message so it survives cold recovery and can be shown where the user
+        // looks. Failure here must never cost the reply that already succeeded.
+        if (msg.type === 'done' && msg.catId && messageId) {
+          const deliveryFacts = (
+            msg as {
+              metadata?: {
+                attachmentDelivery?: readonly {
+                  reason: import('@cat-cafe/shared').AttachmentDeliveryReason;
+                  droppedCount: number;
+                  keptText: boolean;
+                }[];
+              };
+            }
+          ).metadata?.attachmentDelivery;
+          if (deliveryFacts?.length) {
+            try {
+              const source = await messageStore.getById(messageId);
+              let merged = source?.extra?.attachmentDelivery;
+              for (const fact of deliveryFacts) merged = mergeAttachmentDeliveryFacts(merged, { ...fact, catId: msg.catId });
+              await messageStore.updateExtra(messageId, { attachmentDelivery: merged });
+            } catch (err) {
+              log.warn(
+                { err, threadId, messageId, catId: msg.catId },
+                '[F2/P3a] failed to record attachmentDelivery on the source message',
+              );
+            }
           }
         }
         if (msg.type === 'done' && typeof errorCode === 'string' && errorCode !== 'INVOCATION_CANCELLED') {

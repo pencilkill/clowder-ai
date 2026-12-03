@@ -309,6 +309,7 @@ type ExtraCarrierPersistence = ExtraCarrierPersistenceClassification<{
   evolutionUseSourceV1: 'parsed';
   pluginMessage: 'parsed';
   routingWarnings: 'parsed';
+  attachmentDelivery: 'parsed';
   cloudBridgeRetry: 'parsed';
   startupRecovery: 'parsed';
 }>;
@@ -729,6 +730,39 @@ export function safeParseExtra(raw: string | undefined): StoredMessage['extra'] 
       }
       if (valid) {
         result.routingWarnings = routingWarnings;
+        hasField = true;
+      }
+    }
+
+    if (Array.isArray(parsed.attachmentDelivery)) {
+      const deliveries: import('@cat-cafe/shared').AttachmentDeliveryFact[] = [];
+      let valid = parsed.attachmentDelivery.length > 0;
+      for (const candidate of parsed.attachmentDelivery as unknown[]) {
+        if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+          valid = false;
+          break;
+        }
+        const fact = candidate as Record<string, unknown>;
+        if (
+          !isNonEmptyString(fact.catId) ||
+          (fact.reason !== 'carrier_capability' && fact.reason !== 'model_capability') ||
+          typeof fact.droppedCount !== 'number' ||
+          !Number.isInteger(fact.droppedCount) ||
+          fact.droppedCount <= 0 ||
+          typeof fact.keptText !== 'boolean'
+        ) {
+          valid = false;
+          break;
+        }
+        deliveries.push({
+          catId: fact.catId,
+          reason: fact.reason,
+          droppedCount: fact.droppedCount,
+          keptText: fact.keptText,
+        });
+      }
+      if (valid) {
+        result.attachmentDelivery = deliveries;
         hasField = true;
       }
     }

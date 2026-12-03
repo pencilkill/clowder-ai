@@ -69,6 +69,7 @@ import { type AcpRequestInputBridge, createAcpRequestInputBridge } from './icode
 import { captureNativeDefaults, defaultsForNativeResume } from './native-session-defaults.js';
 import { applySessionConfiguration } from './session-configuration.js';
 import type {
+  AcpContentBlock,
   AcpInitializeResult,
   AcpMcpServer,
   AcpNewSessionResult,
@@ -546,13 +547,39 @@ export class AcpAgentService implements AgentService {
       if (agy && options?.sessionId && lease.canResumeRequestedSession === false)
         throw new Error('AGY ACP session is sealed; start a new session explicitly');
       // Read once before any session/prompt. All retries reuse the same complete image bytes.
-      const imageBlocks = await readAcpImageBlocks(
-        options?.contentBlocks,
-        client.promptCapabilities,
-        options?.signal,
-        options?.uploadDir,
-        options?.resolveTrustedImagePath,
-      );
+      // P3a: an image that cannot be delivered must NOT kill the turn. Drop the images,
+      // keep the text, and record the fact so the sender sees "图片没送到" instead of
+      // losing the whole reply. Abort still wins — a cancelled turn is not a degradation.
+      const requestedImageCount = (options?.contentBlocks ?? []).filter((block) => block.type === 'image').length;
+      let imageBlocks: readonly AcpContentBlock[];
+      try {
+        imageBlocks = await readAcpImageBlocks(
+          options?.contentBlocks,
+          client.promptCapabilities,
+          options?.signal,
+          options?.uploadDir,
+          options?.resolveTrustedImagePath,
+        );
+      } catch (imageErr) {
+        if (!(imageErr instanceof AcpImageInputError) || options?.signal?.aborted) throw imageErr;
+        // Only "this carrier cannot read images at all" degrades: that is the case where the
+        // picture is beside the point and the text is still worth delivering. A broken or
+        // oversized attachment (`invalid` / `unavailable` / `too_large`) is a fixable input
+        // error about the attachment itself — the explicit error row names it, so it stays.
+        // A pure-image message likewise keeps the explicit outcome: there is no text to keep,
+        // and prompting the model with an empty body would be a silent no-op.
+        if (imageErr.code !== 'image_input_unsupported' || prompt.trim().length === 0) throw imageErr;
+        imageBlocks = [];
+        // The fact rides on every terminal message of this turn; the invocation layer
+        // persists it onto the sender's own message so it survives cold recovery.
+        metadata.attachmentDelivery = [
+          { reason: 'carrier_capability', droppedCount: requestedImageCount, keptText: true },
+        ];
+        log.warn(
+          { ...ctx, code: imageErr.code, droppedCount: requestedImageCount },
+          'ACP image input degraded — dropping images, keeping text',
+        );
+      }
       // #712 P1-1: resolve MCP servers at invoke time from capabilities.json
       // so capability toggles take effect immediately without registry rebuild.
       // P1-2: check project-local capabilities.json first, fall back to runtime root.
@@ -972,6 +999,10 @@ export class AcpAgentService implements AgentService {
           );
           continue; // Not a real ACP event — don't count, don't transform
         }
+        // F2/P3b: the carrier itself dropped images (text-only model inside the bridge).
+        // Record it next to the carrier-capability case so one source message can carry
+        // facts from several members, and so the user learns what the member did not see.
+        if (applyAttachmentDeliveryUpdate(metadata, event.update, { ...ctx, sessionId })) continue;
         // Tool wait warning — agent is waiting for MCP tool result, idle is expected.
         // #1203: Internal watchdog telemetry only — the CLI shows no such bubble,
         // so don't surface one in chat. The client-side watchdog + stall ceiling
@@ -1181,6 +1212,8 @@ export class AcpAgentService implements AgentService {
             if (event.update?.sessionUpdate === 'provider_capacity_signal') continue;
             if (event.update?.sessionUpdate === 'stream_idle_warning') continue;
             if (event.update?.sessionUpdate === 'stream_tool_wait_warning') continue;
+            if (applyAttachmentDeliveryUpdate(metadata, event.update, { ...ctx, sessionId: freshSessionId }))
+              continue;
 
             retryEventCount++;
             const result = transformAcpEvent(event, this.catId, metadata, retryState);
@@ -1377,8 +1410,34 @@ function makeCapacityWarning(
 
 /** Max age (ms) for client-level capacity signal to be used as fallback evidence. */
 const RECENT_SIGNAL_MAX_AGE_MS = 10 * 60 * 1000;
-
-/** Control/usage events prove transport activity, not that the agent answered. */
+/**
+ * F2/P3b: fold a carrier-reported delivery fact into the turn metadata.
+ *
+ * The carrier (e.g. the Pi bridge) reports what it dropped in the prompt result `_meta`; the
+ * client re-emits it as a session update. It is a transport fact, never provider output, so the
+ * caller must skip it before `transformAcpEvent`. Applied from both the main and the retry event
+ * loops — a retried turn must not silently lose the images it already dropped.
+ * Returns whether this update was such a fact.
+ */
+function applyAttachmentDeliveryUpdate(
+  metadata: MessageMetadata,
+  update: { sessionUpdate?: string; reason?: unknown; droppedCount?: unknown; keptText?: unknown },
+  logCtx: Record<string, unknown>,
+): boolean {
+  if (update.sessionUpdate !== 'attachment_delivery') return false;
+  const droppedCount = Number(update.droppedCount);
+  if (Number.isInteger(droppedCount) && droppedCount > 0) {
+    const reason = update.reason === 'carrier_capability' ? 'carrier_capability' : 'model_capability';
+    const keptText = update.keptText !== false;
+    const others = (metadata.attachmentDelivery ?? []).filter((fact) => fact.reason !== reason);
+    metadata.attachmentDelivery = [...others, { reason, droppedCount, keptText }];
+    log.warn(
+      { ...logCtx, reason, droppedCount, keptText },
+      'ACP image input degraded inside the carrier — images dropped, text kept',
+    );
+  }
+  return true;
+}
 function hasAcpResponseOutput(message: AgentMessage): boolean {
   return (
     (message.type === 'text' && Boolean(message.content?.trim())) ||

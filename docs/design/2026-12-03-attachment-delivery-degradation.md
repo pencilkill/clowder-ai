@@ -1,0 +1,58 @@
+---
+feature_ids: [F143, F161]
+topics: [acp, image-input, attachment-delivery, degradation]
+doc_kind: report
+created: 2026-12-03
+tips_exempt: {reason: "修正已有图片投递链的失败表现，没有新增产品操作入口"}
+---
+
+# 图片送不到时：丢图保文 + 投递事实回执（F2/P3a+P3b）
+
+## 这道题是什么（价值取舍，不是技术 A/B）
+
+一句带图的话发出去，如果这个成员读不了图，人应该看到什么？
+
+- **甲（本实现）**：文字照常出，人自己那条消息下面注明「N 张图片未送达 X（原因），文字已照常发送」。
+- 乙（改动前的行为）：整轮报错，红色错误行，**文字一个字都不剩**。
+- 丙：发消息那一刻就拦，提示换视觉模型。
+
+选甲的依据：人真正想要的是那句话的答案，图是附带的；把一句话因为旁边的图整轮判死，是最差的一种"诚实"。丙的问题在于"此刻这个成员是什么模型"对发消息的人不可见，拦下来他就得先猜。
+
+## 两条投递链，一个事实形状
+
+图片有两个断点，用户能做的补救不同，所以事实里带 `reason`：
+
+| reason | 断在哪 | 记录位置 |
+|---|---|---|
+| `carrier_capability` | 成员载体根本没声明图片能力（Host 侧在 prompt 之前就丢掉） | `AcpAgentService`：捕获 `image_input_unsupported`，丢图继续 |
+| `model_capability` | 通道通，桥里的模型不读图（Pi 桥内丢图） | `PiAcpSession`：`_meta.attachmentDelivery` 随 prompt 结果回传 → `AcpClient` 校验后作为 `attachment_delivery` 事件下发 |
+
+事实最终落在**发送者自己那条消息的 `extra.attachmentDelivery`** 上（`QueueProcessor`），按 `catId` 去重合并、稳定排序，冷恢复后仍在；`GET /api/messages` 白名单放行，web 在人类消息页脚渲染 `AttachmentDeliveryNotice`。
+
+**关键点：这个事实绝不只塞进 prompt 文本。** 只写给模型等于把"用户能否知道"挂在模型愿不愿意转述上——模型不回述、或者本轮被取消，人就只看到一句正常回答，完全不知道图被丢了。
+
+## 边界（什么仍然报错）
+
+- 附件本身坏了：`invalid` / `unavailable` / `too_large` → 保持显式错误，因为它指向的是**用户要修的那个文件**，不是能力差异。
+- 纯图消息 + 载体不支持图：没有正文可保，prompt 空转等于静默 no-op → 保持显式 `image_input_unsupported`。
+- 取消优先于降级：`signal.aborted` 时照旧中止，不把取消说成降级。
+- 重试路径同样记录：`applyAttachmentDeliveryUpdate` 在主事件循环与 retry 事件循环各调用一次，重试的新会话不会把这一轮已经丢的图弄丢。
+
+## 验证（本机实际跑过的）
+
+| 检查 | 结果 |
+|---|---|
+| `pi-acp-bridge.test.js` | 17/17 pass（含新增：纯图 + text-only 模型 → `keptText:false`；两条既有降级用例补 `_meta.attachmentDelivery` 断言） |
+| `acp-image-input.test.js` | 27/27 pass（`image=false/null` 两条从"整轮报错"改写为"文字照常送达 + 投递事实"，这是本次契约变更的红绿证据） |
+| `acp-image-input-degradation.test.js` | 6/6 pass（carrier 降级、坏附件仍报错、纯图仍报错、`_meta` 校验器拒绝外来/半成形事实） |
+| `attachment-delivery-extra-roundtrip.test.js` | 5/5 pass（Redis extra 往返、坏形状整条丢弃、按成员合并去重） |
+| `attachment-delivery-notice.test.tsx` | 4/4 pass（文案三种形态、多成员并列、无事实不渲染） |
+| `chat-message-notice-rendering.test.ts` | 17/17 pass |
+| `acp-connector-image-input.test.js` | 24/26；2 条 fail 是 `fsync EPERM`（Windows `host-media-ledger` 造数），与本次改动无关，HEAD 同样复现 |
+| `test/acp/*.test.js` 全目录 | 548 tests：538 pass / 3 fail，fail 均为**改动前就存在**的 Windows 平台问题（2 条 `host-media-ledger` 的 `fsync EPERM`；1 条 `agy-acp-client` 用 POSIX `/tmp` 路径判 secret 文件，在 Windows `path.resolve` 下失配）。这三条不经过本次改动的代码路径 |
+| 类型检查 | api `tsc --noEmit`、web `tsc --noEmit` 均无输出 |
+
+## 没做/没证的部分
+
+- 没有重启 api 做真实链路验收：真机上传→成员降级→页脚回执这一段，需要部署侧重启后由人验一次。合成载体与 Pi 桥两段已在测试里跑通。
+- 入站图片张数/字节无对称上限（`splitPromptBlocks` 不限制，最坏一行 JSON 约 66MB 写进 Pi stdin）是**另一族**问题，本报告不处理，留给独立条目。
