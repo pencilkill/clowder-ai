@@ -442,8 +442,6 @@ function mergeMessageExtra(
     contentModificationReceiptV1: pick('contentModificationReceiptV1'),
     semanticEvent: pick('semanticEvent'),
     routingWarnings: pick('routingWarnings'),
-    // F2/P3a: delivery facts are append-only per member; the selected body's own record wins.
-    attachmentDelivery: pick('attachmentDelivery'),
     crossPost: pick('crossPost'),
     stream: pick('stream'),
     turnExecution: pick('turnExecution'),

@@ -1077,7 +1077,6 @@ export const messagesRoutes: FastifyPluginAsync<MessagesRoutesOptions> = async (
         m.extra?.systemInfo ||
         m.extra?.rich ||
         m.extra?.routingWarnings ||
-        m.extra?.attachmentDelivery ||
         isCrossThreadProvenance(m.extra?.crossPost?.sourceThreadId, m.threadId) ||
         m.extra?.coordination ||
         m.extra?.isExplicitPost ||
@@ -1112,7 +1111,6 @@ export const messagesRoutes: FastifyPluginAsync<MessagesRoutesOptions> = async (
                 ...(m.extra?.systemInfo ? { systemInfo: m.extra.systemInfo } : {}),
                 ...(m.extra?.rich ? { rich: m.extra.rich } : {}),
                 ...(m.extra?.routingWarnings ? { routingWarnings: m.extra.routingWarnings } : {}),
-                ...(m.extra?.attachmentDelivery ? { attachmentDelivery: m.extra.attachmentDelivery } : {}),
                 ...(isCrossThreadProvenance(m.extra?.crossPost?.sourceThreadId, m.threadId)
                   ? { crossPost: m.extra!.crossPost! }
                   : {}),

@@ -405,8 +405,6 @@ export interface StoredMessage {
     mediaPublication?: 'deferred';
     /** #1354 structured routing feedback retained from Queue payload into History. */
     routingWarnings?: readonly CatRoutingError[];
-    /** F2/P3a: images this message could not deliver to some member(s), keyed by member. */
-    attachmentDelivery?: readonly import('@cat-cafe/shared').AttachmentDeliveryFact[];
     /** Fresh source created by an owner-authorized cloud delivery retry. */
     cloudBridgeRetry?: import('@cat-cafe/shared').CloudBridgeRetryV1;
     /** Server-written pre-resolution rich input digest for exact local-review retry recovery. */
