@@ -45,10 +45,7 @@ import {
   AcpTimeoutError,
 } from './AcpClient.js';
 import { type AcpLease, type AcpProcessPool, DEFAULT_ACP_IDLE_TTL_MS, type PoolKey } from './AcpProcessPool.js';
-import {
-  HOST_ATTACHMENT_DELIVERY_ORIGIN,
-  normalizeAttachmentDeliveryFact,
-} from './attachment-delivery-fact.js';
+import { isHostAttachmentDelivery, normalizeAttachmentDeliveryFact } from './attachment-delivery-fact.js';
 import {
   bindSessionCredentialFile,
   type PreparedCredentialEnv,
@@ -1419,8 +1416,9 @@ const RECENT_SIGNAL_MAX_AGE_MS = 10 * 60 * 1000;
  *
  * The carrier reports what it dropped in the prompt result `_meta`; the Host client re-emits it on
  * the same `session/update` stream the agent also writes to. So this needs BOTH gates: the shape
- * (shared normalizer) and provenance (`origin: 'host'`). An agent-authored `attachment_delivery`
- * update is a claim about the user's message that the agent is not entitled to make.
+ * (shared normalizer) and provenance (the Host brand symbol, which no JSON peer can forge).
+ * An agent-authored `attachment_delivery` update is a claim about the user's message that the
+ * agent is not entitled to make — even if it copies every field, including `origin: 'host'`.
  * The caller must skip the update before `transformAcpEvent`. Applied from both the main and the
  * retry event loops — a retried turn must not silently lose the images it already dropped.
  * Returns whether this update was such a fact (recorded or refused).
@@ -1431,7 +1429,7 @@ function applyAttachmentDeliveryUpdate(
   logCtx: Record<string, unknown>,
 ): boolean {
   if (update.sessionUpdate !== 'attachment_delivery') return false;
-  if (update.origin !== HOST_ATTACHMENT_DELIVERY_ORIGIN) {
+  if (!isHostAttachmentDelivery(update)) {
     log.warn(
       { ...logCtx, origin: update.origin },
       'ignored an attachment_delivery update that did not come from the Host',

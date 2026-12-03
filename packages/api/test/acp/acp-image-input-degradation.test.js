@@ -175,6 +175,21 @@ describe('F2/P3b — the carrier-reported delivery fact is validated before it i
     );
   });
 
+  it('credits provenance by symbol, which JSON cannot forge or carry across', async () => {
+    const { isHostAttachmentDelivery, markHostAttachmentDelivery } = await import(
+      '../../dist/domains/cats/services/agents/providers/acp/attachment-delivery-fact.js'
+    );
+    const forged = { sessionUpdate: 'attachment_delivery', droppedCount: 4, keptText: true, origin: 'host' };
+    assert.equal(isHostAttachmentDelivery(forged), false, "a JSON peer can copy the origin string but not the brand");
+    assert.equal(isHostAttachmentDelivery(JSON.parse(JSON.stringify(forged))), false);
+    assert.equal(isHostAttachmentDelivery(markHostAttachmentDelivery({ ...forged })), true);
+    assert.equal(
+      isHostAttachmentDelivery(JSON.parse(JSON.stringify(markHostAttachmentDelivery({ ...forged })))),
+      false,
+      'the brand must not survive serialization — that is what makes it a boundary',
+    );
+  });
+
   it('drops a foreign or half-formed fact instead of persisting it', async () => {
     const { readPromptAttachmentDelivery } = await import(
       '../../dist/domains/cats/services/agents/providers/acp/AcpClient.js'
@@ -231,6 +246,16 @@ for (const transport of ['stdio', 'httpstream']) {
       promptUpdates: [
         // Correct shape, no Host provenance: an agent may not write into the user's message.
         { sessionUpdate: 'attachment_delivery', reason: 'carrier_capability', droppedCount: 1, keptText: true },
+        // Every field the Host writes — including the `origin: 'host'` string — still counts for
+        // nothing: provenance is a symbol, and JSON cannot carry one. This is the only case that
+        // actually falsifies "an agent cannot assert facts about the user's message".
+        {
+          sessionUpdate: 'attachment_delivery',
+          reason: 'carrier_capability',
+          droppedCount: 4,
+          keptText: true,
+          origin: 'host',
+        },
         // Host provenance, broken shape: no coercion, no defaults.
         {
           sessionUpdate: 'attachment_delivery',

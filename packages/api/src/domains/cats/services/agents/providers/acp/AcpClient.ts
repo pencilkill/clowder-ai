@@ -22,9 +22,10 @@ import { buildChildEnv } from '../../../../../../utils/cli-spawn.js';
 import { resolveWindowsSpawnPlan } from '../../../../../../utils/cli-spawn-win.js';
 import { buildUnixSupervisedSpawnPlan } from '../../../../../../utils/cli-supervised-process.js';
 import { PI_BRIDGE_NAME, PI_SESSION_BINDING_ERROR } from '../pi/pi-bridge-contract.js';
-import { AcpCwdIdentityTracker } from './acp-cwd-identity.js';import { type AcpPromptInput, toAcpPromptContent } from './acp-prompt-content.js';
+import { AcpCwdIdentityTracker } from './acp-cwd-identity.js';
+import { type AcpPromptInput, toAcpPromptContent } from './acp-prompt-content.js';
 import { AcpSessionBindingError, ActiveSessionCache } from './active-session-cache.js';
-import { HOST_ATTACHMENT_DELIVERY_ORIGIN, normalizeAttachmentDeliveryFact } from './attachment-delivery-fact.js';
+import { markHostAttachmentDelivery, normalizeAttachmentDeliveryFact } from './attachment-delivery-fact.js';
 import { shutdownAcpChild } from './lifecycle/acp-child-shutdown.js';
 import type {
   AcpAgentRequest,
@@ -959,16 +960,17 @@ export class AcpClient {
       // F2/P3b: the carrier dropped part of the prompt (e.g. a text-only model, or a bridge that
       // cannot read images). Surface it as a transport fact on the same stream the turn already
       // owns, so the invocation layer records it instead of hoping the model mentions it.
-      // `origin: 'host'` is what makes it creditable: agents emit on this same stream, and only
-      // the Host may write an assertion into the user's own message.
+      // The brand (a symbol, so no JSON peer can forge it) is what makes it creditable: agents
+      // emit on this same stream, and only the Host may write an assertion into the user's own
+      // message. `origin` is left for log readability only.
       if (promptDelivery)
         yield {
           sessionId,
-          update: {
-            sessionUpdate: 'attachment_delivery',
+          update: markHostAttachmentDelivery({
+            sessionUpdate: 'attachment_delivery' as const,
             ...promptDelivery,
-            origin: HOST_ATTACHMENT_DELIVERY_ORIGIN,
-          },
+            origin: 'host',
+          }),
         };
       return stopReason;
     } finally {

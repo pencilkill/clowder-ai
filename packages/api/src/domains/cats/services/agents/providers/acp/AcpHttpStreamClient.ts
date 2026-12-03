@@ -40,8 +40,7 @@ import {
 import { AcpCwdIdentityTracker } from './acp-cwd-identity.js';
 import { type AcpPromptInput, toAcpPromptContent } from './acp-prompt-content.js';
 import { AcpSessionBindingError, ActiveSessionCache } from './active-session-cache.js';
-import { HOST_ATTACHMENT_DELIVERY_ORIGIN } from './attachment-delivery-fact.js';
-import { readPromptAttachmentDelivery } from './AcpClient.js';
+import { markHostAttachmentDelivery, normalizeAttachmentDeliveryFact } from './attachment-delivery-fact.js';
 import { shutdownAcpChild } from './lifecycle/acp-child-shutdown.js';
 import type {
   AcpAgentRequest,
@@ -316,8 +315,9 @@ export class AcpHttpStreamClient {
     let pendingTool = false;
     let stopReason: AcpStopReason = 'end_turn';
     // F2/P3b: same contract as the stdio client — a carrier reports dropped images in the prompt
-    // result `_meta`, never only inside the prompt text. Keeping this local because the HTTP
-    // transport parses the final response inline instead of reusing `readPromptAttachmentDelivery`.
+    // result `_meta`, never only inside the prompt text. Validated with the shared normaliser
+    // (not AcpClient's wrapper: importing the stdio client here would drag spawn/readline into
+    // the HTTP transport).
     let promptDelivery: AcpPromptAttachmentDelivery | undefined;
     let promptError: Error | null = null;
     let done = false;
@@ -528,7 +528,7 @@ export class AcpHttpStreamClient {
               } else {
                 const result = resp.result as unknown as AcpPromptResult;
                 stopReason = result.stopReason;
-                promptDelivery = readPromptAttachmentDelivery(result);
+                promptDelivery = normalizeAttachmentDeliveryFact(result?._meta?.attachmentDelivery);
               }
               done = true;
               wakeConsumer();
@@ -566,7 +566,7 @@ export class AcpHttpStreamClient {
               } else {
                 const result = resp.result as unknown as AcpPromptResult;
                 stopReason = result.stopReason;
-                promptDelivery = readPromptAttachmentDelivery(result);
+                promptDelivery = normalizeAttachmentDeliveryFact(result?._meta?.attachmentDelivery);
               }
             } else if (isAgentRequest(method, msgId)) {
               await handleAgentRequestFromStream(msg, msgId);
@@ -609,11 +609,11 @@ export class AcpHttpStreamClient {
       if (promptDelivery)
         yield {
           sessionId,
-          update: {
-            sessionUpdate: 'attachment_delivery',
+          update: markHostAttachmentDelivery({
+            sessionUpdate: 'attachment_delivery' as const,
             ...promptDelivery,
-            origin: HOST_ATTACHMENT_DELIVERY_ORIGIN,
-          },
+            origin: 'host',
+          }),
         };
       return stopReason;
     } finally {

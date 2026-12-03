@@ -37,7 +37,7 @@ tips_exempt: {reason: "修正已有图片投递链的失败表现，没有新增
 - 纯图消息 + 载体不支持图：没有正文可保，prompt 空转等于静默 no-op → 保持显式 `image_input_unsupported`。
 - 取消优先于降级：`signal.aborted` 时照旧中止，不把取消说成降级。
 - 重试路径同样记录：`applyAttachmentDeliveryUpdate` 在主事件循环与 retry 事件循环各调用一次，重试的新会话不会把这一轮已经丢的图弄丢。
-- 事实只能由 Host 断言：agent 与 Host 共用同一条 `session/update` 流，所以形状合法之外还有**可采信标记** `origin: 'host'`；agent 自己发的 `attachment_delivery` 一律拒绝（记 warn，不落库）。
+- 事实只能由 Host 断言：agent 与 Host 共用同一条 `session/update` 流，所以形状合法之外还有**可采信标记**——一个 Symbol 品牌（`HOST_ATTACHMENT_DELIVERY_BRAND`），JSON-RPC 只能携带 JSON，symbol key 过不了序列化，agent 造不出来。agent 自己发的 `attachment_delivery` 一律拒绝（记 warn，不落库），哪怕它把 `origin: 'host'` 这些字段全抄一遍。
 
 ## 验证（本机实际跑过的）
 
@@ -58,7 +58,10 @@ tips_exempt: {reason: "修正已有图片投递链的失败表现，没有新增
 - **P2 一个事实两个校验器**：抽 `normalizeAttachmentDeliveryFact()`，`_meta` 与事件通道共用。
   - 去掉 `Number()` 强转：`"5"` 是载体 bug，不按数字收。
   - `keptText` 缺失即拒，不再默认 `true`——那句"文字已照常发送"是写进用户消息的断言，不能替载体宣布。
-  - 另加 `origin: 'host'` 门：形状合法 ≠ 可采信，agent 无权对用户那条消息下断言。
+  - 另加 Host 品牌门（Symbol）：形状合法 ≠ 可采信，agent 无权对用户那条消息下断言。
+  - 第一版用 `origin: 'host'` 字符串做这个门，被 review 用一条完整形状 + `origin:'host'` 的
+    agent update 证伪（事实照收、落到用户页脚）——字符串不是边界，换了 Symbol 品牌；
+    `origin` 只留作日志可读。
 - **P3-1 `keptText` 语义写死**：shared 类型注释写明它是**请求侧**事实（文字是否带着去了模型），
   不等于"用户已收到回复"（本轮随后仍可能报错），也不等于"模型读了文字"。
 - **P3-2 `droppedCount` 上限**：`MAX_ATTACHMENT_DELIVERY_DROPPED_COUNT = 100`（单条消息上限 5 张，
@@ -72,5 +75,9 @@ tips_exempt: {reason: "修正已有图片投递链的失败表现，没有新增
 
 - 没有重启 api 做真实链路验收：真机上传→成员降级→页脚回执这一段，需要部署侧重启后由人验一次。合成载体与 Pi 桥两段已在测试里跑通。
 - 页脚 notice 的直播可见性靠 done 之后的 catch-up 全量刷新（`updateExtra` 在广播之前，无竞态，但没有单开 socket 事件）；真机验收时专门看一眼"图被丢的那一轮不刷新页面能否看到页脚"。
+- **未定性的 flaky（待查，不当作无关）**：`test/acp/*.test.js` 全目录并发跑时，见过一次
+  `AcpHttpStreamClient` 单文件超时（4.7s）；单跑该文件 17/17 绿，之后连跑两次全目录未复现。
+  见过一次、未复现、**根因未定**。下次再现按「fail 名 + 完整命令 + 是否并发 + 复跑结果」登记，
+  不口头判"抖动"。
 - 不走 `controller.abort` 的取消通道（如直连 `cancelActivePromptSession`）没有逐个入口核完。
 - 入站图片张数/字节无对称上限（`splitPromptBlocks` 不限制，最坏一行 JSON 约 66MB 写进 Pi stdin）是**另一族**问题，本报告不处理，留给独立条目。
