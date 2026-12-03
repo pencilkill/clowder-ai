@@ -145,6 +145,36 @@ describe('F2/P3b — the carrier-reported delivery fact is validated before it i
     );
   });
 
+  it('refuses coercions and defaults that would invent a fact', async () => {
+    const { normalizeAttachmentDeliveryFact } = await import(
+      '../../dist/domains/cats/services/agents/providers/acp/attachment-delivery-fact.js'
+    );
+    // "1" is a carrier bug, not a count — no Number() coercion.
+    assert.equal(
+      normalizeAttachmentDeliveryFact({ reason: 'carrier_capability', droppedCount: '1', keptText: true }),
+      undefined,
+    );
+    // Missing keptText must not default to "text was sent"; that is an assertion about the user's message.
+    assert.equal(
+      normalizeAttachmentDeliveryFact({ reason: 'carrier_capability', droppedCount: 1 }),
+      undefined,
+    );
+    // Absurd counts would render "1000000000 张图片未送达" under the user's own message.
+    assert.equal(
+      normalizeAttachmentDeliveryFact({ reason: 'carrier_capability', droppedCount: 1e9, keptText: true }),
+      undefined,
+    );
+    assert.equal(
+      normalizeAttachmentDeliveryFact({ reason: 'carrier_capability', droppedCount: 101, keptText: true }),
+      undefined,
+    );
+    assert.deepEqual(
+      normalizeAttachmentDeliveryFact({ reason: 'model_capability', droppedCount: 3, keptText: false, extra: 1 }),
+      { reason: 'model_capability', droppedCount: 3, keptText: false },
+      'only the three contract fields survive',
+    );
+  });
+
   it('drops a foreign or half-formed fact instead of persisting it', async () => {
     const { readPromptAttachmentDelivery } = await import(
       '../../dist/domains/cats/services/agents/providers/acp/AcpClient.js'
@@ -173,3 +203,71 @@ describe('F2/P3b — the carrier-reported delivery fact is validated before it i
     );
   });
 });
+
+for (const transport of ['stdio', 'httpstream']) {
+  test(`ACP ${transport} P3b: a carrier's _meta fact reaches the turn metadata`, async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'acp-p3b-meta-')));
+    const fixture = await imageFixture(transport, root, {
+      image: true,
+      promptDelivery: { reason: 'model_capability', droppedCount: 2, keptText: false },
+    });
+    try {
+      const service = await makeService(fixture, root, join(root, 'uploads'));
+      const events = await runTurn(service, '', { contentBlocks: [] });
+      const done = events.find((event) => event.type === 'done');
+      assert.deepEqual(done?.metadata?.attachmentDelivery, [
+        { reason: 'model_capability', droppedCount: 2, keptText: false },
+      ]);
+    } finally {
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test(`ACP ${transport} P3b: an agent-authored attachment_delivery update is not creditable`, async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'acp-p3b-forged-')));
+    const fixture = await imageFixture(transport, root, {
+      image: true,
+      promptUpdates: [
+        // Correct shape, no Host provenance: an agent may not write into the user's message.
+        { sessionUpdate: 'attachment_delivery', reason: 'carrier_capability', droppedCount: 1, keptText: true },
+        // Host provenance, broken shape: no coercion, no defaults.
+        {
+          sessionUpdate: 'attachment_delivery',
+          reason: 'carrier_capability',
+          droppedCount: '1',
+          keptText: true,
+          origin: 'host',
+        },
+        {
+          sessionUpdate: 'attachment_delivery',
+          reason: 'carrier_capability',
+          droppedCount: 1,
+          origin: 'host',
+        },
+        {
+          sessionUpdate: 'attachment_delivery',
+          reason: 'carrier_capability',
+          droppedCount: 1e9,
+          keptText: true,
+          origin: 'host',
+        },
+      ],
+    });
+    try {
+      const service = await makeService(fixture, root, join(root, 'uploads'));
+      const events = await runTurn(service, 'hello', { contentBlocks: [] });
+      assert.deepEqual(
+        events.filter((event) => event.type === 'error'),
+        [],
+        'a rejected fact is not a turn failure',
+      );
+      const done = events.find((event) => event.type === 'done');
+      assert.equal(done?.metadata?.attachmentDelivery, undefined, 'no uncreditable fact may be persisted');
+      assert.ok(done, 'the reply itself still flows through untouched');
+    } finally {
+      await fixture.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}

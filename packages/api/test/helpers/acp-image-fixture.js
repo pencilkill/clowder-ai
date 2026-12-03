@@ -10,7 +10,11 @@ export const SYNTHETIC_PNG = Buffer.from(
 );
 
 /** Actual client transports, simulated agents. No native executable/authentication. */
-export async function imageFixture(transport, cwd, { image = true, resumeEmpty = false, busy = false, onPrompt } = {}) {
+export async function imageFixture(
+  transport,
+  cwd,
+  { image = true, resumeEmpty = false, busy = false, onPrompt, promptDelivery, promptUpdates } = {},
+) {
   const captured = [];
   let fresh = 0;
   let attempts = 0;
@@ -58,9 +62,21 @@ export async function imageFixture(transport, cwd, { image = true, resumeEmpty =
             error: { code: -32600, message: 'turn.agent_busy', data: { code: 'turn.agent_busy' } },
           },
         ];
-      const reply = { jsonrpc: '2.0', id: message.id, result: { stopReason: 'end_turn' } };
+      const result = { stopReason: 'end_turn' };
+      // P3b: a carrier that dropped images reports it in the prompt result `_meta`, never only
+      // inside the prompt text — the fact has to survive without the model repeating it.
+      if (promptDelivery) result._meta = { attachmentDelivery: promptDelivery };
+      const reply = { jsonrpc: '2.0', id: message.id, result };
       if (resumeEmpty && message.params.sessionId === 'existing') return [reply];
+      // Forged `session/update` packets: same stream a real agent writes to, so they must not be
+      // able to assert anything about the user's own message.
+      const forged = (promptUpdates ?? []).map((update) => ({
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: message.params.sessionId, update },
+      }));
       return [
+        ...forged,
         {
           jsonrpc: '2.0',
           method: 'session/update',

@@ -38,6 +38,7 @@ import {
   isLifecycleStoredMessageMetadata,
   isMessageFrom,
   isProviderSemanticEvent,
+  MAX_ATTACHMENT_DELIVERY_DROPPED_COUNT,
   isValidAcceptedSource,
   isValidReviewSubjectRef,
   localReviewGitRevisionSchema,
@@ -749,6 +750,7 @@ export function safeParseExtra(raw: string | undefined): StoredMessage['extra'] 
           typeof fact.droppedCount !== 'number' ||
           !Number.isInteger(fact.droppedCount) ||
           fact.droppedCount <= 0 ||
+          fact.droppedCount > MAX_ATTACHMENT_DELIVERY_DROPPED_COUNT ||
           typeof fact.keptText !== 'boolean'
         ) {
           valid = false;

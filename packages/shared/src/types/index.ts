@@ -125,6 +125,7 @@ export {
 export * from './approval-lifecycle.js';
 // F2/P3a: attachment delivery degradation facts (Host carrier vs model capability)
 export type { AttachmentDeliveryFact, AttachmentDeliveryReason } from './attachment-delivery.js';
+export { MAX_ATTACHMENT_DELIVERY_DROPPED_COUNT } from './attachment-delivery.js';
 // Backlog types (F049 Mission Control)
 export type {
   AcquireBacklogLeaseInput,

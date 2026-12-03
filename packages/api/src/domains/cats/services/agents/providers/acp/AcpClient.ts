@@ -22,9 +22,9 @@ import { buildChildEnv } from '../../../../../../utils/cli-spawn.js';
 import { resolveWindowsSpawnPlan } from '../../../../../../utils/cli-spawn-win.js';
 import { buildUnixSupervisedSpawnPlan } from '../../../../../../utils/cli-supervised-process.js';
 import { PI_BRIDGE_NAME, PI_SESSION_BINDING_ERROR } from '../pi/pi-bridge-contract.js';
-import { AcpCwdIdentityTracker } from './acp-cwd-identity.js';
-import { type AcpPromptInput, toAcpPromptContent } from './acp-prompt-content.js';
+import { AcpCwdIdentityTracker } from './acp-cwd-identity.js';import { type AcpPromptInput, toAcpPromptContent } from './acp-prompt-content.js';
 import { AcpSessionBindingError, ActiveSessionCache } from './active-session-cache.js';
+import { HOST_ATTACHMENT_DELIVERY_ORIGIN, normalizeAttachmentDeliveryFact } from './attachment-delivery-fact.js';
 import { shutdownAcpChild } from './lifecycle/acp-child-shutdown.js';
 import type {
   AcpAgentRequest,
@@ -53,19 +53,12 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /**
  * F2/P3b: a carrier may report a partial prompt delivery in the prompt result `_meta`.
- * Validate before trusting it — an unknown carrier must not be able to inject arbitrary
- * facts into a persisted message, and a half-formed fact is dropped whole.
+ * Shape validation is shared with the event channel — see attachment-delivery-fact.ts.
  */
 export function readPromptAttachmentDelivery(
   result: AcpPromptResult | undefined,
 ): AcpPromptAttachmentDelivery | undefined {
-  const value = result?._meta?.attachmentDelivery;
-  if (!value || typeof value !== 'object') return undefined;
-  const { reason, droppedCount, keptText } = value as AcpPromptAttachmentDelivery;
-  if (reason !== 'carrier_capability' && reason !== 'model_capability') return undefined;
-  if (!Number.isInteger(droppedCount) || droppedCount <= 0) return undefined;
-  if (typeof keptText !== 'boolean') return undefined;
-  return { reason, droppedCount, keptText };
+  return normalizeAttachmentDeliveryFact(result?._meta?.attachmentDelivery);
 }
 
 /**
@@ -966,8 +959,17 @@ export class AcpClient {
       // F2/P3b: the carrier dropped part of the prompt (e.g. a text-only model, or a bridge that
       // cannot read images). Surface it as a transport fact on the same stream the turn already
       // owns, so the invocation layer records it instead of hoping the model mentions it.
+      // `origin: 'host'` is what makes it creditable: agents emit on this same stream, and only
+      // the Host may write an assertion into the user's own message.
       if (promptDelivery)
-        yield { sessionId, update: { sessionUpdate: 'attachment_delivery', ...promptDelivery } };
+        yield {
+          sessionId,
+          update: {
+            sessionUpdate: 'attachment_delivery',
+            ...promptDelivery,
+            origin: HOST_ATTACHMENT_DELIVERY_ORIGIN,
+          },
+        };
       return stopReason;
     } finally {
       if (idleTimer) clearTimeout(idleTimer);

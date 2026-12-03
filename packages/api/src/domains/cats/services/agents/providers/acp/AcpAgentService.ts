@@ -46,6 +46,10 @@ import {
 } from './AcpClient.js';
 import { type AcpLease, type AcpProcessPool, DEFAULT_ACP_IDLE_TTL_MS, type PoolKey } from './AcpProcessPool.js';
 import {
+  HOST_ATTACHMENT_DELIVERY_ORIGIN,
+  normalizeAttachmentDeliveryFact,
+} from './attachment-delivery-fact.js';
+import {
   bindSessionCredentialFile,
   type PreparedCredentialEnv,
   prepareSessionCredentialFile,
@@ -1411,31 +1415,37 @@ function makeCapacityWarning(
 /** Max age (ms) for client-level capacity signal to be used as fallback evidence. */
 const RECENT_SIGNAL_MAX_AGE_MS = 10 * 60 * 1000;
 /**
- * F2/P3b: fold a carrier-reported delivery fact into the turn metadata.
+ * F2/P3b: fold a Host-creditable delivery fact into the turn metadata.
  *
- * The carrier (e.g. the Pi bridge) reports what it dropped in the prompt result `_meta`; the
- * client re-emits it as a session update. It is a transport fact, never provider output, so the
- * caller must skip it before `transformAcpEvent`. Applied from both the main and the retry event
- * loops — a retried turn must not silently lose the images it already dropped.
- * Returns whether this update was such a fact.
+ * The carrier reports what it dropped in the prompt result `_meta`; the Host client re-emits it on
+ * the same `session/update` stream the agent also writes to. So this needs BOTH gates: the shape
+ * (shared normalizer) and provenance (`origin: 'host'`). An agent-authored `attachment_delivery`
+ * update is a claim about the user's message that the agent is not entitled to make.
+ * The caller must skip the update before `transformAcpEvent`. Applied from both the main and the
+ * retry event loops — a retried turn must not silently lose the images it already dropped.
+ * Returns whether this update was such a fact (recorded or refused).
  */
 function applyAttachmentDeliveryUpdate(
   metadata: MessageMetadata,
-  update: { sessionUpdate?: string; reason?: unknown; droppedCount?: unknown; keptText?: unknown },
+  update: { sessionUpdate?: string; origin?: unknown } & Record<string, unknown>,
   logCtx: Record<string, unknown>,
 ): boolean {
   if (update.sessionUpdate !== 'attachment_delivery') return false;
-  const droppedCount = Number(update.droppedCount);
-  if (Number.isInteger(droppedCount) && droppedCount > 0) {
-    const reason = update.reason === 'carrier_capability' ? 'carrier_capability' : 'model_capability';
-    const keptText = update.keptText !== false;
-    const others = (metadata.attachmentDelivery ?? []).filter((fact) => fact.reason !== reason);
-    metadata.attachmentDelivery = [...others, { reason, droppedCount, keptText }];
+  if (update.origin !== HOST_ATTACHMENT_DELIVERY_ORIGIN) {
     log.warn(
-      { ...logCtx, reason, droppedCount, keptText },
-      'ACP image input degraded inside the carrier — images dropped, text kept',
+      { ...logCtx, origin: update.origin },
+      'ignored an attachment_delivery update that did not come from the Host',
     );
+    return true;
   }
+  const fact = normalizeAttachmentDeliveryFact(update);
+  if (!fact) {
+    log.warn({ ...logCtx }, 'ignored a half-formed Host attachment_delivery update');
+    return true;
+  }
+  const others = (metadata.attachmentDelivery ?? []).filter((entry) => entry.reason !== fact.reason);
+  metadata.attachmentDelivery = [...others, fact];
+  log.warn({ ...logCtx, ...fact }, 'ACP image input degraded inside the carrier — images dropped, text kept');
   return true;
 }
 function hasAcpResponseOutput(message: AgentMessage): boolean {

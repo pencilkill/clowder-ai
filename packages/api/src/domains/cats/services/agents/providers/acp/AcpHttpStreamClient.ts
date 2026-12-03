@@ -40,6 +40,8 @@ import {
 import { AcpCwdIdentityTracker } from './acp-cwd-identity.js';
 import { type AcpPromptInput, toAcpPromptContent } from './acp-prompt-content.js';
 import { AcpSessionBindingError, ActiveSessionCache } from './active-session-cache.js';
+import { HOST_ATTACHMENT_DELIVERY_ORIGIN } from './attachment-delivery-fact.js';
+import { readPromptAttachmentDelivery } from './AcpClient.js';
 import { shutdownAcpChild } from './lifecycle/acp-child-shutdown.js';
 import type {
   AcpAgentRequest,
@@ -48,6 +50,7 @@ import type {
   AcpNewSessionResult,
   AcpNotification,
   AcpPermissionRequest,
+  AcpPromptAttachmentDelivery,
   AcpPromptCapabilities,
   AcpPromptResult,
   AcpResponse,
@@ -312,6 +315,10 @@ export class AcpHttpStreamClient {
     let budgetTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingTool = false;
     let stopReason: AcpStopReason = 'end_turn';
+    // F2/P3b: same contract as the stdio client — a carrier reports dropped images in the prompt
+    // result `_meta`, never only inside the prompt text. Keeping this local because the HTTP
+    // transport parses the final response inline instead of reusing `readPromptAttachmentDelivery`.
+    let promptDelivery: AcpPromptAttachmentDelivery | undefined;
     let promptError: Error | null = null;
     let done = false;
     let finalResponseReceived = false;
@@ -521,6 +528,7 @@ export class AcpHttpStreamClient {
               } else {
                 const result = resp.result as unknown as AcpPromptResult;
                 stopReason = result.stopReason;
+                promptDelivery = readPromptAttachmentDelivery(result);
               }
               done = true;
               wakeConsumer();
@@ -558,6 +566,7 @@ export class AcpHttpStreamClient {
               } else {
                 const result = resp.result as unknown as AcpPromptResult;
                 stopReason = result.stopReason;
+                promptDelivery = readPromptAttachmentDelivery(result);
               }
             } else if (isAgentRequest(method, msgId)) {
               await handleAgentRequestFromStream(msg, msgId);
@@ -597,6 +606,15 @@ export class AcpHttpStreamClient {
       while (queue.length > 0) yield queue.shift()!;
       await streamPromise; // Ensure cleanup
       if (promptError) throw promptError;
+      if (promptDelivery)
+        yield {
+          sessionId,
+          update: {
+            sessionUpdate: 'attachment_delivery',
+            ...promptDelivery,
+            origin: HOST_ATTACHMENT_DELIVERY_ORIGIN,
+          },
+        };
       return stopReason;
     } finally {
       if (idleTimer) clearTimeout(idleTimer);

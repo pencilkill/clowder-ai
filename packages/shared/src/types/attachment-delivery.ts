@@ -10,12 +10,26 @@
  */
 export type AttachmentDeliveryReason = 'carrier_capability' | 'model_capability';
 
+/**
+ * 一条消息最多接 5 张图（`acp-image-input` 的入站上限），一个 turn 合并的批次远小于此。
+ * 上限只拦荒谬值（例如载体 bug 写进来的 1e9），超出即视为损坏数据整条丢弃。
+ */
+export const MAX_ATTACHMENT_DELIVERY_DROPPED_COUNT = 100;
+
 export interface AttachmentDeliveryFact {
   /** 哪个成员没收到图。按该字段稳定排序，避免刷新后行序跳动。 */
   readonly catId: string;
   readonly reason: AttachmentDeliveryReason;
   /** 这次丢了几张图。 */
   readonly droppedCount: number;
-  /** 文字部分是否照常送达。false（纯图消息）时整条消息未发送。 */
+  /**
+   * **请求侧**事实：这轮的文字是否已经带着送去模型了。
+   *
+   * 它不等于「用户已收到回复」（本轮随后仍可能报错，页脚那行是事后回执，不是送达承诺），
+   * 也不等于「模型读了文字」。`false` 只用于纯图消息——那条消息除了图片没有正文可发。
+   *
+   * 契约：桥 ↔ 宿主必填字段。缺 `keptText` 的事实会被整条丢弃（不替载体默认"文字已发送"），
+   * 所以增删本字段必须同时改桥侧与宿主侧，不能只改一边。
+   */
   readonly keptText: boolean;
 }
