@@ -868,3 +868,13 @@ beforeEach(() => {
 - **外部文档（brief / plan / research）里的任务清单不是立项凭据**——文档作者（含云端模型）无权立项，只有 operator 能。
 - **A2A 接棒第一动作：回核operator在本链的原始消息**——上一棒的产物越实，越要警惕方向从未被 operator 确认；链越长偏得越远。
 - 反模式："看产物时一并裁定最省力"——把对齐点推迟到产物之后 = 先斩后奏的糖衣（LL-071）。
+
+## 22. 运行环境先探测再执行（Probe before execute）
+
+> 来源：2026-12-07 同一天两次误判（同一台机器上 WSL bash 与 Git Bash 混用）——把健康的 worktree 判成 `prunable`、把「工具不可用」当成「环境坏了」。教训不是「记住该用哪个 shell」，而是「别假设 shell」。
+
+- 执行任何依赖 shell / 工具链 / 路径语义的命令前，先一行探针确认，不复用别的终端或上一次会话的假设：`uname -s`（Linux=WSL/容器 · MINGW*/MSYS*=Git Bash · Darwin=macOS）、`which node git`、`git rev-parse --show-toplevel`。
+- **同一条命令跨 shell 不等价**：Windows 盘符路径（`D:/...`）、`.exe` 工具、MSYS 参数改写，只在 Git Bash 下才符合预期。出现 `not a git repository`、`command not found`、参数被改写成 `D:/Git/...` 时，**先怀疑 shell 选错，再怀疑仓库或环境坏了**。
+- 需要非默认 shell 时**显式调用**（例：`/mnt/d/Git/bin/bash.exe -lc '...'`），并在消息里写明用的是哪个 shell；不假设工具的默认 shell，也不把「我这台机器这样」当作全局事实。
+- **禁止破坏性试探**：环境不确定时只做只读探针（`git status` / `ls` / `node -v`）。不得用 `git worktree prune`、`rm`、`push`、重启服务之类动作去「试」环境是否正常。
+- 规则与文档里**不写死盘符和绝对路径**（会随机器腐化），只写判据与探测方法；具体机器的路径写进该机器的本地说明，不写进家规。

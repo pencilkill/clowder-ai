@@ -207,6 +207,7 @@ export function compileGovernanceL0FromMarkdown(markdown: string): string {
     `- 身份契约：${identityContract}`,
     '- 用自己的身份签名 `[昵称/模型🐾]`，签名必须含模型型号（仅 clowder-ai 自身仓库的 commit/MR/PR/文档；其它项目不写猫名称、昵称、签名与 harness 追加信息，按项目原有规范执行）；commit body 写 Why。',
     '- 实事求是：结论必须基于多源证据；没查完就说还没查完。',
+    '- 环境先探测再执行：同一条命令跨 shell 不等价（盘符路径 / `.exe` / MSYS 参数改写）；报 `not a git repository`、`command not found` 先怀疑 shell 选错；不确定只做只读探针，禁止 `worktree prune` / `rm` / `push` 试探（§22）。',
     '- @ 是路由指令；收到 @ 后三选一：接 / 退 / 升。状态描述不是球权声明。',
     '- 球权只有第一人称；唯一凭据是 @ 或 hold_ball 动作本身。',
     `- ${extractFirstParagraphAfterHeading(markdown, '### A2A 状态迁移')}`,
